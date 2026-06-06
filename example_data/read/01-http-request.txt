@@ -1,0 +1,10 @@
+POST /path/to/delta.php HTTP/1.1
+User-Agent: Java/17.0.19
+Host: example.invalid
+Accept: text/html, image/gif, image/jpeg, */*; q=0.2
+Connection: keep-alive
+Content-type: application/x-www-form-urlencoded
+Content-Length: 473
+
+<?xml version="1.0" encoding="UTF-8"?>
+<delta-envelope userid="your-user-id" md5="6dab90905277f9c568f2475bbe714e88">PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPGRlbHRhLXJlcXVlc3Qgc2VydmljZT0ieW91ci1zZXJ2aWNlLW5hbWUiPgogIDxjb21tYW5kPgogICAgPHJlcXVlc3Q+CiAgICAgIDx0dHY+CiAgICAgICAgPGNvbW1hbmQ+aGFlLXR0djwvY29tbWFuZD4KICAgICAgICA8cGFnZW51bWJlcj41OTAtMDM8L3BhZ2VudW1iZXI+CiAgICAgIDwvdHR2PgogICAgPC9yZXF1ZXN0PgogIDwvY29tbWFuZD4KPC9kZWx0YS1yZXF1ZXN0Pg==</delta-envelope>

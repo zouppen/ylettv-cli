@@ -1,0 +1,62 @@
+# ylettv-cli
+
+`ylettv-cli` is a clean-room implementation of Teksti-TV editori, a
+Java application for teletext editing, supporting currently only page
+download.
+
+It uses the same `.ep1` page file format used in the original editor.
+
+The client signs Delta envelopes with the legacy server scheme:
+
+```text
+md5(key1 + base64_payload + key2)
+```
+
+Response envelopes are always verified before the page is decoded or written.
+
+## Configuration
+
+Create a config file from `config.example.ini` and fill in the values provided
+for your teletext service:
+
+```ini
+[delta]
+endpoint = https://example.com/path/to/delta.php
+userid = your-user-id
+service = your-service-name
+key1 = your-key1
+key2 = your-key2
+```
+
+The application tries to be identifiable and uses `User-Agent:
+ylettv-cli/VERSION` in HTTP requests.
+
+
+## Usage
+
+Download page 590, subpage 3:
+
+```bash
+./ylettv-cli --config config.ini --page 590 --subpage 3 --output page.ep1
+```
+
+The subpage number is zero-padded in the request, so `--subpage 3` is
+sent as `590-03`.
+
+## Output
+
+The output file is a 1008-byte `.ep1` file:
+
+- 6-byte `.ep1` prefix
+- 25 fixed-width teletext rows of 40 bytes
+- 2-byte suffix
+
+The first visible/date row is written as spaces because the backend ignores it.
+
+## Tests
+
+Run the fixture tests with:
+
+```bash
+python3 -m unittest discover -v
+```
