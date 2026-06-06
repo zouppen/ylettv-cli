@@ -2,6 +2,8 @@ import base64
 import re
 import unittest
 import urllib.request
+import urllib.parse
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -11,6 +13,8 @@ import teletext_delta
 ROOT = Path(__file__).resolve().parents[1]
 REQUEST_CAPTURE = ROOT / "example_data" / "read" / "01-http-request.txt"
 RESPONSE_CAPTURE = ROOT / "example_data" / "read" / "02-http-response.txt"
+WRITE_REQUEST_CAPTURE = ROOT / "example_data" / "write" / "01-http-request.txt"
+WRITE_RESPONSE_CAPTURE = ROOT / "example_data" / "write" / "02-http-response.txt"
 SAMPLE_EP1 = ROOT / "example_data" / "page.ep1"
 
 SAMPLE_CONFIG = teletext_delta.DeltaConfig(
@@ -19,6 +23,11 @@ SAMPLE_CONFIG = teletext_delta.DeltaConfig(
     service="your-service-name",
     key1="your-key1",
     key2="your-key2",
+)
+SAMPLE_PUBLISH = teletext_delta.PublishConfig(
+    username="your-publish-username",
+    targets=("tv1", "tv2", "web"),
+    display_seconds=15,
 )
 
 
@@ -53,6 +62,26 @@ class YleTtvCliTest(unittest.TestCase):
         )
 
         self.assertEqual("3ae6a826f036a095a15e32851e217dc2", expected)
+        self.assertEqual(expected, digest)
+
+    def test_sample_write_request_md5_matches_capture(self):
+        expected, payload = envelope_parts(WRITE_REQUEST_CAPTURE)
+
+        digest = teletext_delta.md5_for_payload(
+            SAMPLE_CONFIG.key1, payload, SAMPLE_CONFIG.key2
+        )
+
+        self.assertEqual("882a2808d87cce1dc2d87eb10da1adf7", expected)
+        self.assertEqual(expected, digest)
+
+    def test_sample_write_response_md5_matches_capture(self):
+        expected, payload = envelope_parts(WRITE_RESPONSE_CAPTURE)
+
+        digest = teletext_delta.md5_for_payload(
+            SAMPLE_CONFIG.key1, payload, SAMPLE_CONFIG.key2
+        )
+
+        self.assertEqual("7dcb078fba1ffbdae1ecf62a0434d5a2", expected)
         self.assertEqual(expected, digest)
 
     def test_decode_response_rows(self):
@@ -101,6 +130,82 @@ class YleTtvCliTest(unittest.TestCase):
         self.assertEqual(digest, calculated)
         self.assertIn("<pagenumber>590-03</pagenumber>", decoded)
 
+    def test_ep1_to_upload_rows_matches_write_fixture_payload(self):
+        ep1_data = SAMPLE_EP1.read_bytes()
+        fixture_inner = decode_envelope_payload(WRITE_REQUEST_CAPTURE)
+        root = ET.fromstring(fixture_inner)
+        raw_page = root.find(".//singlepage/*").text
+        fixture_rows = urllib.parse.unquote_plus(
+            raw_page, encoding="latin-1"
+        ).encode("latin-1").split(b"\r\n")[:-1]
+
+        generated_rows = teletext_delta.ep1_to_upload_rows(ep1_data)
+
+        self.assertEqual(fixture_rows, generated_rows)
+
+    def test_build_publish_request_contains_expected_fields(self):
+        inner_request = teletext_delta.build_inner_publish_request(
+            SAMPLE_CONFIG.service,
+            teletext_delta.format_page_number(590, 3),
+            SAMPLE_PUBLISH,
+            SAMPLE_EP1.read_bytes(),
+            timestamp_ms=1780777531344,
+        )
+        root = ET.fromstring(inner_request)
+
+        self.assertEqual("your-service-name", root.attrib["service"])
+        self.assertEqual("julkaise", root.findtext(".//ttv/command"))
+        self.assertEqual("590-03", root.findtext(".//ttv/pagenumber"))
+        self.assertEqual("your-publish-username", root.findtext(".//ttv/username"))
+        self.assertEqual("15", root.findtext(".//ttv/time"))
+        self.assertEqual("yes", root.findtext(".//target/tv1"))
+        self.assertEqual("yes", root.findtext(".//target/tv2"))
+        self.assertEqual("yes", root.findtext(".//target/web"))
+        self.assertEqual("1780777531344", root.find(".//subpages").attrib["time"])
+
+    def test_parse_publish_response_extracts_reference(self):
+        reference = teletext_delta.parse_publish_response(
+            WRITE_RESPONSE_CAPTURE.read_bytes(),
+            SAMPLE_CONFIG,
+        )
+
+        self.assertEqual("1769073422112", reference)
+
+    def test_cli_parser_uses_global_config_and_command_file(self):
+        parser = teletext_delta.build_arg_parser()
+
+        get_args = parser.parse_args(
+            [
+                "--config",
+                "config.ini",
+                "get",
+                "--page",
+                "590",
+                "--subpage",
+                "3",
+                "--file",
+                "page.ep1",
+            ]
+        )
+        put_args = parser.parse_args(
+            [
+                "--config",
+                "config.ini",
+                "put",
+                "--page",
+                "590",
+                "--subpage",
+                "3",
+                "--file",
+                "page.ep1",
+            ]
+        )
+
+        self.assertEqual("get", get_args.command)
+        self.assertEqual("put", put_args.command)
+        self.assertEqual(Path("config.ini"), get_args.config)
+        self.assertEqual(Path("page.ep1"), put_args.file)
+
     def test_post_uses_app_user_agent(self):
         with mock.patch.object(urllib.request, "urlopen") as urlopen:
             urlopen.return_value.__enter__.return_value.read.return_value = b"ok"
@@ -126,6 +231,11 @@ def envelope_parts_from_bytes(data: bytes) -> tuple[str, str]:
     if match is None:
         raise AssertionError("Could not find delta envelope")
     return match.group(1), match.group(2)
+
+
+def decode_envelope_payload(path: Path) -> bytes:
+    _, payload = envelope_parts(path)
+    return base64.b64decode(payload)
 
 
 if __name__ == "__main__":

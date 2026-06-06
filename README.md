@@ -1,8 +1,7 @@
 # ylettv-cli
 
 `ylettv-cli` is a clean-room implementation of Teksti-TV editori, a
-Java application for teletext editing, supporting currently only page
-download.
+Java application for teletext editing, supporting page download and upload.
 
 It uses the same `.ep1` page file format used in the original editor.
 
@@ -26,10 +25,19 @@ userid = your-user-id
 service = your-service-name
 key1 = your-key1
 key2 = your-key2
+
+[publish]
+username = your-publish-username
+targets = tv1,tv2,web
+display_seconds = 15
 ```
 
 The application tries to be identifiable and uses `User-Agent:
 ylettv-cli/VERSION` in HTTP requests.
+
+The `[publish]` section is required only for uploading pages. `targets`
+contains the comma-separated target elements sent in the upload request.
+`display_seconds` is serialized as the Delta `<time>` field.
 
 
 ## Usage
@@ -37,11 +45,20 @@ ylettv-cli/VERSION` in HTTP requests.
 Download page 590, subpage 3:
 
 ```bash
-./ylettv-cli --config config.ini --page 590 --subpage 3 --output page.ep1
+./ylettv-cli --config config.ini get --page 590 --subpage 3 --file page.ep1
+```
+
+Upload page 590, subpage 3:
+
+```bash
+./ylettv-cli --config config.ini put --page 590 --subpage 3 --file page.ep1
 ```
 
 The subpage number is zero-padded in the request, so `--subpage 3` is
 sent as `590-03`.
+
+The `get` command writes `--file`; the `put` command reads `--file`. Successful
+uploads print the returned publish reference.
 
 ## Output
 

@@ -1,0 +1,10 @@
+HTTP/1.1 200 
+Set-Cookie: JSESSIONID=7FC52029956A78F99054F2E243D23753; Path=/deltaext; HttpOnly
+Content-Type: text/xml
+Content-Length: 370
+Date: Sat, 06 Jun 2026 20:25:31 GMT
+Keep-Alive: timeout=20
+Connection: keep-alive
+
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<delta-envelope userid="your-user-id" md5="7dcb078fba1ffbdae1ecf62a0434d5a2">PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iSVNPLTg4NTktMSI/Pgo8ZGVsdGEtcmVzcG9uc2Ugc2VydmljZT0ieW91ci1zZXJ2aWNlLW5hbWUiPjxjcmVhdGVfcHVibGlzaD48cmVmZXJlbmNlPjE3NjkwNzM0MjIxMTI8L3JlZmVyZW5jZT48L2NyZWF0ZV9wdWJsaXNoPjwvZGVsdGEtcmVzcG9uc2U+</delta-envelope>
