@@ -197,9 +197,9 @@ def rows_to_ep1(rows: list[bytes]) -> bytes:
     if bad_rows:
         raise YleTtvError(f"Rows are not {ROW_WIDTH} bytes wide: {bad_rows}")
 
-    # The HTTP payload starts with a spacer row. The .ep1 format stores the
-    # date row first; this downloader intentionally blanks that ignored row.
-    ep1_rows = [b" " * ROW_WIDTH, *rows[2:], b" " * ROW_WIDTH]
+    # The HTTP payload starts with an extra spacer row that is not part of the
+    # .ep1 body. Preserve the received page rows byte-for-byte after that.
+    ep1_rows = [*rows[1:], b" " * ROW_WIDTH]
     if len(ep1_rows) != ROW_COUNT:
         raise YleTtvError(f"Internal row conversion error: got {len(ep1_rows)} rows")
     return EP1_PREFIX + b"".join(ep1_rows) + EP1_SUFFIX

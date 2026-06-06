@@ -51,7 +51,8 @@ The output file is a 1008-byte `.ep1` file:
 - 25 fixed-width teletext rows of 40 bytes
 - 2-byte suffix
 
-The first visible/date row is written as spaces because the backend ignores it.
+The received page rows are preserved as returned by the server, including the
+date/header row.
 
 ## Tests
 

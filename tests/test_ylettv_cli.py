@@ -67,14 +67,18 @@ class YleTtvCliTest(unittest.TestCase):
         self.assertIn(b"(ttvsys)", rows[1])
         self.assertEqual(b"\x07                                   3/11", rows[2])
 
-    def test_response_to_ep1_matches_sample_with_blank_first_row(self):
+    def test_response_to_ep1_preserves_received_date_row(self):
         response = RESPONSE_CAPTURE.read_bytes()
+        inner_xml = teletext_delta.parse_delta_envelope(response, SAMPLE_CONFIG)
+        rows = teletext_delta.extract_page_rows(inner_xml)
         sample = bytearray(SAMPLE_EP1.read_bytes())
-        sample[6 : 6 + teletext_delta.ROW_WIDTH] = b" " * teletext_delta.ROW_WIDTH
+        sample[6 : 6 + teletext_delta.ROW_WIDTH] = rows[1]
 
         generated = teletext_delta.response_to_ep1(response, SAMPLE_CONFIG)
+        generated_first_row = generated[6 : 6 + teletext_delta.ROW_WIDTH]
 
         self.assertEqual(1008, len(generated))
+        self.assertEqual(rows[1], generated_first_row)
         self.assertEqual(bytes(sample), generated)
 
     def test_build_request_contains_page_number_and_valid_md5(self):
