@@ -13,6 +13,7 @@ import teletext_delta
 ROOT = Path(__file__).resolve().parents[1]
 REQUEST_CAPTURE = ROOT / "example_data" / "read" / "01-http-request.txt"
 RESPONSE_CAPTURE = ROOT / "example_data" / "read" / "02-http-response.txt"
+SUBPAGE_NOT_FOUND_CAPTURE = ROOT / "example_data" / "read" / "subpage-not-found.txt"
 WRITE_REQUEST_CAPTURE = ROOT / "example_data" / "write" / "01-http-request.txt"
 WRITE_RESPONSE_CAPTURE = ROOT / "example_data" / "write" / "02-http-response.txt"
 PERMISSION_DENIED_CAPTURE = ROOT / "example_data" / "write" / "permission-denied.txt"
@@ -96,6 +97,17 @@ class YleTtvCliTest(unittest.TestCase):
         self.assertEqual(b" " * 40, rows[0])
         self.assertIn(b"(ttvsys)", rows[1])
         self.assertEqual(b"\x07                                   3/11", rows[2])
+
+    def test_extract_page_rows_reports_missing_page(self):
+        inner_response = base64.b64decode(
+            SUBPAGE_NOT_FOUND_CAPTURE.read_text(encoding="latin-1").strip()
+        )
+
+        with self.assertRaisesRegex(
+            teletext_delta.YleTtvError,
+            "Page 555-10 was not found",
+        ):
+            teletext_delta.extract_page_rows(inner_response)
 
     def test_response_to_ep1_preserves_received_date_row(self):
         response = RESPONSE_CAPTURE.read_bytes()

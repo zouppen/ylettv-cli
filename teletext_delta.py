@@ -250,6 +250,11 @@ def extract_page_rows(inner_response_xml: bytes) -> list[bytes]:
         raise YleTtvError(f"Invalid inner response XML: {exc}") from exc
 
     singlepage = root.find(".//singlepage")
+    if singlepage is not None and len(singlepage) == 0:
+        page_number = root.findtext(".//ttv/pagenumber")
+        if page_number:
+            raise YleTtvError(f"Page {page_number} was not found")
+        raise YleTtvError("Page was not found")
     if singlepage is None or len(singlepage) != 1:
         raise YleTtvError("Response does not contain exactly one singlepage payload")
 
