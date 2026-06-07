@@ -11,6 +11,7 @@ import teletext_delta
 
 
 ROOT = Path(__file__).resolve().parents[1]
+INVALID_CREDENTIALS_CAPTURE = ROOT / "example_data" / "invalid-credentials.txt"
 REQUEST_CAPTURE = ROOT / "example_data" / "read" / "01-http-request.txt"
 RESPONSE_CAPTURE = ROOT / "example_data" / "read" / "02-http-response.txt"
 SUBPAGE_NOT_FOUND_CAPTURE = ROOT / "example_data" / "read" / "subpage-not-found.txt"
@@ -65,6 +66,13 @@ class YleTtvCliTest(unittest.TestCase):
 
         self.assertEqual("3ae6a826f036a095a15e32851e217dc2", expected)
         self.assertEqual(expected, digest)
+
+    def test_parse_delta_envelope_reports_invalid_credentials(self):
+        with self.assertRaisesRegex(teletext_delta.YleTtvError, "Invalid credentials"):
+            teletext_delta.parse_delta_envelope(
+                INVALID_CREDENTIALS_CAPTURE.read_bytes(),
+                SAMPLE_CONFIG,
+            )
 
     def test_sample_write_request_md5_matches_capture(self):
         expected, payload = envelope_parts(WRITE_REQUEST_CAPTURE)

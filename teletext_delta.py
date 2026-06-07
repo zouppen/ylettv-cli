@@ -226,6 +226,12 @@ def parse_delta_envelope(envelope_xml: bytes, config: DeltaConfig) -> bytes:
     except ET.ParseError as exc:
         raise YleTtvError(f"Invalid delta envelope XML: {exc}") from exc
 
+    if root.tag == "syntax_error":
+        code = root.findtext("code")
+        if code == "1":
+            raise YleTtvError("Invalid credentials")
+        raise YleTtvError(f"Server returned syntax error code {code}")
+
     if root.tag != "delta-envelope":
         raise YleTtvError(f"Unexpected response root element: {root.tag}")
 
