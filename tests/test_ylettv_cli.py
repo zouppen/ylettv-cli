@@ -11,14 +11,15 @@ import teletext_delta
 
 
 ROOT = Path(__file__).resolve().parents[1]
-INVALID_CREDENTIALS_CAPTURE = ROOT / "example_data" / "invalid-credentials.txt"
-REQUEST_CAPTURE = ROOT / "example_data" / "read" / "01-http-request.txt"
-RESPONSE_CAPTURE = ROOT / "example_data" / "read" / "02-http-response.txt"
-SUBPAGE_NOT_FOUND_CAPTURE = ROOT / "example_data" / "read" / "subpage-not-found.txt"
-WRITE_REQUEST_CAPTURE = ROOT / "example_data" / "write" / "01-http-request.txt"
-WRITE_RESPONSE_CAPTURE = ROOT / "example_data" / "write" / "02-http-response.txt"
-PERMISSION_DENIED_CAPTURE = ROOT / "example_data" / "write" / "permission-denied.txt"
-SAMPLE_EP1 = ROOT / "example_data" / "page.ep1"
+FIXTURES = ROOT / "tests" / "fixtures"
+INVALID_CREDENTIALS_CAPTURE = FIXTURES / "invalid-credentials.txt"
+REQUEST_CAPTURE = FIXTURES / "read" / "01-http-request.txt"
+RESPONSE_CAPTURE = FIXTURES / "read" / "02-http-response.txt"
+SUBPAGE_NOT_FOUND_CAPTURE = FIXTURES / "read" / "subpage-not-found.txt"
+WRITE_REQUEST_CAPTURE = FIXTURES / "write" / "01-http-request.txt"
+WRITE_RESPONSE_CAPTURE = FIXTURES / "write" / "02-http-response.txt"
+PERMISSION_DENIED_CAPTURE = FIXTURES / "write" / "permission-denied.txt"
+SAMPLE_EP1 = FIXTURES / "page.ep1"
 
 SAMPLE_CONFIG = teletext_delta.DeltaConfig(
     endpoint="https://example.invalid/path/to/delta.php",
