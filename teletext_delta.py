@@ -336,6 +336,10 @@ def parse_publish_response(response_xml: bytes, config: DeltaConfig) -> str:
     except ET.ParseError as exc:
         raise YleTtvError(f"Invalid inner response XML: {exc}") from exc
 
+    error = root.find(".//create_publish/error")
+    if error is not None and error.text:
+        raise YleTtvError(f"Upload failed: server returned error code {error.text}")
+
     reference = root.find(".//create_publish/reference")
     if reference is None or not reference.text:
         raise YleTtvError("Upload response did not contain a create_publish reference")

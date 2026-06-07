@@ -15,6 +15,7 @@ REQUEST_CAPTURE = ROOT / "example_data" / "read" / "01-http-request.txt"
 RESPONSE_CAPTURE = ROOT / "example_data" / "read" / "02-http-response.txt"
 WRITE_REQUEST_CAPTURE = ROOT / "example_data" / "write" / "01-http-request.txt"
 WRITE_RESPONSE_CAPTURE = ROOT / "example_data" / "write" / "02-http-response.txt"
+PERMISSION_DENIED_CAPTURE = ROOT / "example_data" / "write" / "permission-denied.txt"
 SAMPLE_EP1 = ROOT / "example_data" / "page.ep1"
 
 SAMPLE_CONFIG = teletext_delta.DeltaConfig(
@@ -171,6 +172,17 @@ class YleTtvCliTest(unittest.TestCase):
 
         self.assertEqual("1769073422112", reference)
 
+    def test_parse_publish_response_reports_server_error_code(self):
+        inner_response = base64.b64decode(
+            PERMISSION_DENIED_CAPTURE.read_text(encoding="latin-1").strip()
+        )
+
+        with self.assertRaisesRegex(
+            teletext_delta.YleTtvError,
+            "Upload failed: server returned error code 200",
+        ):
+            parse_inner_publish_response(inner_response)
+
     def test_cli_parser_uses_global_config_and_command_file(self):
         parser = teletext_delta.build_arg_parser()
 
@@ -236,6 +248,18 @@ def envelope_parts_from_bytes(data: bytes) -> tuple[str, str]:
 def decode_envelope_payload(path: Path) -> bytes:
     _, payload = envelope_parts(path)
     return base64.b64decode(payload)
+
+
+def parse_inner_publish_response(inner_xml: bytes) -> str:
+    payload = base64.b64encode(inner_xml).decode("ascii")
+    digest = teletext_delta.md5_for_payload(
+        SAMPLE_CONFIG.key1, payload, SAMPLE_CONFIG.key2
+    )
+    envelope = (
+        f'<delta-envelope userid="{SAMPLE_CONFIG.userid}" md5="{digest}">'
+        f"{payload}</delta-envelope>"
+    ).encode("utf-8")
+    return teletext_delta.parse_publish_response(envelope, SAMPLE_CONFIG)
 
 
 if __name__ == "__main__":
