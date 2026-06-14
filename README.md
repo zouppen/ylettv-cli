@@ -1,17 +1,17 @@
 # ylettv-cli
 
 `ylettv-cli` is a clean-room implementation of Teksti-TV editori, a
-Java application for teletext editing, supporting page download and upload.
+Java application for teletext editing, currently supporting page download and upload.
 
 It uses the same `.ep1` page file format used in the original editor.
 
-The client signs Delta envelopes with the legacy server scheme:
+The client signs Delta envelopes with the following, somewhat legacy scheme:
 
 ```text
 md5(key1 + base64_payload + key2)
 ```
 
-Response envelopes are always verified before the page is decoded or written.
+Response envelopes are verified with the same algorithm before the page is decoded or written.
 
 ## Configuration
 
@@ -37,7 +37,12 @@ ylettv-cli/VERSION` in HTTP requests.
 
 The `[publish]` section is required only for uploading pages. `targets`
 contains the comma-separated target elements sent in the upload request.
-`display_seconds` is serialized as the Delta `<time>` field.
+The key `display_seconds` is serialized as the Delta `<time>` field.
+
+**Reverse-engineering note**: Actual meaning of the `<time>` field is not
+clear to me and I guessed it might be the display duration of that subpage.
+Also, targets `tv1` and `tv2` are clearly from era before digital TV, since
+in DVB multiplex Yle channels share the same teletext PID for all channels.
 
 
 ## Usage
