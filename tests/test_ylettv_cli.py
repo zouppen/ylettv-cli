@@ -35,7 +35,7 @@ SAMPLE_PUBLISH = teletext_delta.PublishConfig(
     targets=("tv1", "tv2", "web"),
     display_seconds=15,
 )
-SAMPLE_EDIT_TF = teletext_delta.EditTfConfig(base_url="https://edit.tf/")
+SAMPLE_EDIT_TF = teletext_delta.EditTfConfig(base_url="https://edit.tf/", charset=2)
 
 
 def envelope_parts(path: Path) -> tuple[str, str]:
@@ -171,10 +171,10 @@ class YleTtvCliTest(unittest.TestCase):
     def test_ep1_to_edit_tf_round_trip_preserves_ep1_body(self):
         ep1_data = SAMPLE_EP1.read_bytes()
 
-        url = teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/")
+        url = teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/", 2)
         round_tripped = teletext_delta.ep1_from_edit_tf_url(url)
 
-        self.assertTrue(url.startswith("https://edit.tf/#0:"))
+        self.assertTrue(url.startswith("https://edit.tf/#2:"))
         self.assertEqual(
             teletext_delta.EDIT_TF_PAYLOAD_LENGTH,
             len(url.rsplit(":", 1)[1]),
@@ -183,13 +183,38 @@ class YleTtvCliTest(unittest.TestCase):
 
     def test_edit_tf_full_url_and_fragment_parse_identically(self):
         ep1_data = SAMPLE_EP1.read_bytes()
-        url = teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/")
+        url = teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/", 2)
         fragment = url.split("#", 1)[1]
 
         self.assertEqual(
             teletext_delta.edit_tf_rows_from_url(url),
             teletext_delta.edit_tf_rows_from_url(fragment),
         )
+
+    def test_edit_tf_preserves_charset_metadata(self):
+        ep1_data = SAMPLE_EP1.read_bytes()
+
+        url = teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/", 10)
+        page = teletext_delta.edit_tf_page_from_url(url)
+        finnish_swedish_page = teletext_delta.edit_tf_page_from_url(
+            teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/", 2)
+        )
+
+        self.assertTrue(url.startswith("https://edit.tf/#a:"))
+        self.assertEqual(10, page.charset)
+        self.assertEqual(2, finnish_swedish_page.charset)
+        self.assertEqual(teletext_delta.ep1_to_rows(ep1_data), page.rows)
+
+    def test_edit_tf_charset_config_parsing(self):
+        self.assertEqual(2, teletext_delta.parse_edit_tf_charset("2"))
+        self.assertEqual(2, teletext_delta.parse_edit_tf_charset("0x2"))
+        self.assertEqual(10, teletext_delta.parse_edit_tf_charset("a"))
+        self.assertEqual(10, teletext_delta.parse_edit_tf_charset("0xa"))
+        with self.assertRaisesRegex(
+            teletext_delta.YleTtvError,
+            "edit_tf charset must be a single hex nybble",
+        ):
+            teletext_delta.parse_edit_tf_charset("10")
 
     def test_edit_tf_rejects_invalid_payloads(self):
         with self.assertRaisesRegex(
@@ -320,17 +345,22 @@ class YleTtvCliTest(unittest.TestCase):
         ) as download_page:
             url = teletext_delta.download_page_as_edit_tf_url(
                 SAMPLE_CONFIG,
-                teletext_delta.EditTfConfig(base_url="https://editor.example/edit"),
+                teletext_delta.EditTfConfig(
+                    base_url="https://editor.example/edit",
+                    charset=10,
+                ),
                 590,
                 3,
                 12.5,
             )
 
         download_page.assert_called_once_with(SAMPLE_CONFIG, 590, 3, 12.5)
-        self.assertTrue(url.startswith("https://editor.example/edit/#0:"))
+        self.assertTrue(url.startswith("https://editor.example/edit/#a:"))
 
     def test_upload_page_from_edit_tf_url_decodes_and_uploads_ep1(self):
-        url = teletext_delta.edit_tf_url_from_ep1(SAMPLE_EP1.read_bytes(), "https://edit.tf/")
+        url = teletext_delta.edit_tf_url_from_ep1(
+            SAMPLE_EP1.read_bytes(), "https://edit.tf/", 2
+        )
         with mock.patch.object(
             teletext_delta, "upload_page", return_value="reference-123"
         ) as upload_page:
@@ -376,10 +406,12 @@ class YleTtvCliTest(unittest.TestCase):
                 )
 
         self.assertEqual(0, result)
-        self.assertTrue(output.getvalue().startswith("https://edit.tf/#0:"))
+        self.assertTrue(output.getvalue().startswith("https://edit.tf/#2:"))
 
     def test_put_etf_main_prints_reference(self):
-        url = teletext_delta.edit_tf_url_from_ep1(SAMPLE_EP1.read_bytes(), "https://edit.tf/")
+        url = teletext_delta.edit_tf_url_from_ep1(
+            SAMPLE_EP1.read_bytes(), "https://edit.tf/", 2
+        )
         with mock.patch.object(
             teletext_delta, "read_config", return_value=SAMPLE_CONFIG
         ), mock.patch.object(

@@ -33,6 +33,7 @@ display_seconds = 15
 
 [edit_tf]
 base_url = https://edit.tf/
+charset = 2
 ```
 
 The application tries to be identifiable and uses `User-Agent:
@@ -48,7 +49,8 @@ Also, targets `tv1` and `tv2` are clearly from era before digital TV, since
 in DVB multiplex Yle channels share the same teletext PID for all channels.
 
 The `[edit_tf]` section is optional. `base_url` defaults to `https://edit.tf/`
-and is used when generating edit.tf URLs.
+and is used when generating edit.tf URLs. `charset` defaults to `2`, the
+Finnish/Swedish edit.tf character set metadata.
 
 
 ## Usage
@@ -74,7 +76,7 @@ Download page 590, subpage 3 as an edit.tf URL:
 Upload page 590, subpage 3 from an edit.tf URL:
 
 ```bash
-./ylettv-cli --config config.ini put-etf --page 590 --subpage 3 --url 'https://edit.tf/#0:...'
+./ylettv-cli --config config.ini put-etf --page 590 --subpage 3 --url 'https://edit.tf/#2:...'
 ```
 
 The subpage number is zero-padded in the request, so `--subpage 3` is
@@ -84,7 +86,8 @@ The `get` command writes `--file`; the `put` command reads `--file`. Successful
 uploads print the returned publish reference.
 
 The `get-etf` command prints a URL; the `put-etf` command reads the page data
-from the URL fragment.
+from the URL fragment. The edit.tf character set marker is used for editor
+display; the known Yle upload XML has no separate character set field.
 
 ## Output
 
