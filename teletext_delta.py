@@ -25,6 +25,10 @@ EP1_PREFIX = bytes([0xFE, 0x01, 0x18, 0x00, 0x00, 0x00])
 EP1_SUFFIX = bytes([0x00, 0x00])
 ROW_WIDTH = 40
 ROW_COUNT = 25
+EDIT_TF_PAYLOAD_LENGTH = 1167
+EDIT_TF_24_ROW_PAYLOAD_LENGTH = 1120
+EDIT_TF_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+EDIT_TF_DEFAULT_BASE_URL = "https://edit.tf/"
 UPLOAD_ROW_0 = b"FM411S02" + b" " * 32
 UPLOAD_ROW_1 = b" " * 33 + b"26JUL01"
 
@@ -49,6 +53,11 @@ class PublishConfig:
     display_seconds: int
 
 
+@dataclass(frozen=True)
+class EditTfConfig:
+    base_url: str
+
+
 def read_config(path: Path) -> DeltaConfig:
     parser = configparser.ConfigParser()
     loaded = parser.read(path)
@@ -70,6 +79,17 @@ def read_config(path: Path) -> DeltaConfig:
         key1=section["key1"],
         key2=section["key2"],
     )
+
+
+def read_edit_tf_config(path: Path) -> EditTfConfig:
+    parser = configparser.ConfigParser()
+    loaded = parser.read(path)
+    if not loaded:
+        raise YleTtvError(f"Could not read config file: {path}")
+    base_url = parser.get("edit_tf", "base_url", fallback=EDIT_TF_DEFAULT_BASE_URL).strip()
+    if not base_url:
+        raise YleTtvError("edit_tf base_url must not be empty")
+    return EditTfConfig(base_url=base_url)
 
 
 def read_publish_config(path: Path) -> PublishConfig:
@@ -324,6 +344,89 @@ def encode_upload_page(ep1_data: bytes) -> str:
     return urllib.parse.quote_plus(page_bytes)
 
 
+def edit_tf_fragment_from_rows(rows: list[bytes]) -> str:
+    if len(rows) != ROW_COUNT:
+        raise YleTtvError(f"Expected {ROW_COUNT} rows, got {len(rows)}")
+    bad_rows = [index for index, row in enumerate(rows) if len(row) != ROW_WIDTH]
+    if bad_rows:
+        raise YleTtvError(f"Rows are not {ROW_WIDTH} bytes wide: {bad_rows}")
+
+    cells = [byte & 0x7F for row in rows for byte in row]
+    chars = []
+    bit_index = 0
+    total_bits = ROW_COUNT * ROW_WIDTH * 7
+    for _ in range(EDIT_TF_PAYLOAD_LENGTH):
+        value = 0
+        for _ in range(6):
+            value <<= 1
+            if bit_index < total_bits:
+                cell = cells[bit_index // 7]
+                shift = 6 - (bit_index % 7)
+                value |= (cell >> shift) & 1
+            bit_index += 1
+        chars.append(EDIT_TF_ALPHABET[value])
+    return "0:" + "".join(chars)
+
+
+def edit_tf_url_from_ep1(ep1_data: bytes, base_url: str) -> str:
+    return _base_url_with_hash(base_url) + edit_tf_fragment_from_rows(ep1_to_rows(ep1_data))
+
+
+def ep1_from_edit_tf_url(url_or_fragment: str) -> bytes:
+    rows = edit_tf_rows_from_url(url_or_fragment)
+    return EP1_PREFIX + b"".join(rows) + EP1_SUFFIX
+
+
+def edit_tf_rows_from_url(url_or_fragment: str) -> list[bytes]:
+    fragment = _edit_tf_fragment(url_or_fragment)
+    match = re.fullmatch(r"[0-9a-fA-F]:(.*)", fragment)
+    if not match:
+        raise YleTtvError("edit.tf URL fragment must have the form N:PAYLOAD")
+    payload = match.group(1)
+    if len(payload) == EDIT_TF_24_ROW_PAYLOAD_LENGTH:
+        raise YleTtvError("24-row edit.tf URLs are not supported")
+    if len(payload) != EDIT_TF_PAYLOAD_LENGTH:
+        raise YleTtvError(
+            f"edit.tf payload must be {EDIT_TF_PAYLOAD_LENGTH} characters"
+        )
+
+    bits = []
+    for index, char in enumerate(payload):
+        value = EDIT_TF_ALPHABET.find(char)
+        if value == -1:
+            raise YleTtvError(
+                f"edit.tf payload contains invalid character at position {index}"
+            )
+        for shift in range(5, -1, -1):
+            bits.append((value >> shift) & 1)
+
+    cells = []
+    for cell_index in range(ROW_COUNT * ROW_WIDTH):
+        value = 0
+        for bit_offset in range(7):
+            value = (value << 1) | bits[cell_index * 7 + bit_offset]
+        cells.append(value)
+
+    rows = []
+    for row_index in range(ROW_COUNT):
+        start = row_index * ROW_WIDTH
+        rows.append(bytes(cells[start : start + ROW_WIDTH]))
+    return rows
+
+
+def _edit_tf_fragment(url_or_fragment: str) -> str:
+    value = url_or_fragment.strip()
+    if "#" in value:
+        value = value.split("#", 1)[1]
+    return value
+
+
+def _base_url_with_hash(base_url: str) -> str:
+    if "#" in base_url:
+        return base_url.split("#", 1)[0] + "#"
+    return base_url + ("#" if base_url.endswith("/") else "/#")
+
+
 def response_to_ep1(response_xml: bytes, config: DeltaConfig) -> bytes:
     inner_xml = parse_delta_envelope(response_xml, config)
     rows = extract_page_rows(inner_xml)
@@ -338,6 +441,17 @@ def download_page(config: DeltaConfig, page: int, subpage: int, timeout: float) 
     )
     response = post_envelope(config.endpoint, request_envelope, timeout)
     return response_to_ep1(response, config)
+
+
+def download_page_as_edit_tf_url(
+    config: DeltaConfig,
+    edit_tf: EditTfConfig,
+    page: int,
+    subpage: int,
+    timeout: float,
+) -> str:
+    ep1_data = download_page(config, page, subpage, timeout)
+    return edit_tf_url_from_ep1(ep1_data, edit_tf.base_url)
 
 
 def parse_publish_response(response_xml: bytes, config: DeltaConfig) -> str:
@@ -379,6 +493,18 @@ def upload_page(
     return parse_publish_response(response, config)
 
 
+def upload_page_from_edit_tf_url(
+    config: DeltaConfig,
+    publish: PublishConfig,
+    page: int,
+    subpage: int,
+    url: str,
+    timeout: float,
+) -> str:
+    ep1_data = ep1_from_edit_tf_url(url)
+    return upload_page(config, publish, page, subpage, ep1_data, timeout)
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=APP_NAME,
@@ -401,12 +527,33 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     get_parser.add_argument("--file", required=True, type=Path, help="Output .ep1 path")
 
+    get_etf_parser = subparsers.add_parser(
+        "get-etf", help="Download a teletext page as an edit.tf URL"
+    )
+    get_etf_parser.add_argument(
+        "--page", required=True, type=int, help="Teletext page number"
+    )
+    get_etf_parser.add_argument(
+        "--subpage", required=True, type=int, help="Teletext subpage number"
+    )
+
     put_parser = subparsers.add_parser("put", help="Upload a teletext page")
     put_parser.add_argument("--page", required=True, type=int, help="Teletext page number")
     put_parser.add_argument(
         "--subpage", required=True, type=int, help="Teletext subpage number"
     )
     put_parser.add_argument("--file", required=True, type=Path, help="Input .ep1 path")
+
+    put_etf_parser = subparsers.add_parser(
+        "put-etf", help="Upload a teletext page from an edit.tf URL"
+    )
+    put_etf_parser.add_argument(
+        "--page", required=True, type=int, help="Teletext page number"
+    )
+    put_etf_parser.add_argument(
+        "--subpage", required=True, type=int, help="Teletext subpage number"
+    )
+    put_etf_parser.add_argument("--url", required=True, help="edit.tf URL or fragment")
     return parser
 
 
@@ -418,6 +565,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "get":
             page = download_page(config, args.page, args.subpage, args.timeout)
             args.file.write_bytes(page)
+        elif args.command == "get-etf":
+            edit_tf = read_edit_tf_config(args.config)
+            print(
+                download_page_as_edit_tf_url(
+                    config, edit_tf, args.page, args.subpage, args.timeout
+                )
+            )
         elif args.command == "put":
             publish = read_publish_config(args.config)
             reference = upload_page(
@@ -426,6 +580,17 @@ def main(argv: list[str] | None = None) -> int:
                 args.page,
                 args.subpage,
                 args.file.read_bytes(),
+                args.timeout,
+            )
+            print(reference)
+        elif args.command == "put-etf":
+            publish = read_publish_config(args.config)
+            reference = upload_page_from_edit_tf_url(
+                config,
+                publish,
+                args.page,
+                args.subpage,
+                args.url,
                 args.timeout,
             )
             print(reference)

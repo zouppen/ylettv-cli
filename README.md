@@ -30,6 +30,9 @@ key2 = your-key2
 username = your-publish-username
 targets = tv1,tv2,web
 display_seconds = 15
+
+[edit_tf]
+base_url = https://edit.tf/
 ```
 
 The application tries to be identifiable and uses `User-Agent:
@@ -43,6 +46,9 @@ The key `display_seconds` is serialized as the Delta `<time>` field.
 clear to me and I guessed it might be the display duration of that subpage.
 Also, targets `tv1` and `tv2` are clearly from era before digital TV, since
 in DVB multiplex Yle channels share the same teletext PID for all channels.
+
+The `[edit_tf]` section is optional. `base_url` defaults to `https://edit.tf/`
+and is used when generating edit.tf URLs.
 
 
 ## Usage
@@ -59,11 +65,26 @@ Upload page 590, subpage 3:
 ./ylettv-cli --config config.ini put --page 590 --subpage 3 --file page.ep1
 ```
 
+Download page 590, subpage 3 as an edit.tf URL:
+
+```bash
+./ylettv-cli --config config.ini get-etf --page 590 --subpage 3
+```
+
+Upload page 590, subpage 3 from an edit.tf URL:
+
+```bash
+./ylettv-cli --config config.ini put-etf --page 590 --subpage 3 --url 'https://edit.tf/#0:...'
+```
+
 The subpage number is zero-padded in the request, so `--subpage 3` is
 sent as `590-03`.
 
 The `get` command writes `--file`; the `put` command reads `--file`. Successful
 uploads print the returned publish reference.
+
+The `get-etf` command prints a URL; the `put-etf` command reads the page data
+from the URL fragment.
 
 ## Output
 

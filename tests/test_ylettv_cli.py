@@ -4,6 +4,8 @@ import unittest
 import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 
@@ -33,6 +35,7 @@ SAMPLE_PUBLISH = teletext_delta.PublishConfig(
     targets=("tv1", "tv2", "web"),
     display_seconds=15,
 )
+SAMPLE_EDIT_TF = teletext_delta.EditTfConfig(base_url="https://edit.tf/")
 
 
 def envelope_parts(path: Path) -> tuple[str, str]:
@@ -165,6 +168,46 @@ class YleTtvCliTest(unittest.TestCase):
 
         self.assertEqual(fixture_rows, generated_rows)
 
+    def test_ep1_to_edit_tf_round_trip_preserves_ep1_body(self):
+        ep1_data = SAMPLE_EP1.read_bytes()
+
+        url = teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/")
+        round_tripped = teletext_delta.ep1_from_edit_tf_url(url)
+
+        self.assertTrue(url.startswith("https://edit.tf/#0:"))
+        self.assertEqual(
+            teletext_delta.EDIT_TF_PAYLOAD_LENGTH,
+            len(url.rsplit(":", 1)[1]),
+        )
+        self.assertEqual(ep1_data, round_tripped)
+
+    def test_edit_tf_full_url_and_fragment_parse_identically(self):
+        ep1_data = SAMPLE_EP1.read_bytes()
+        url = teletext_delta.edit_tf_url_from_ep1(ep1_data, "https://edit.tf/")
+        fragment = url.split("#", 1)[1]
+
+        self.assertEqual(
+            teletext_delta.edit_tf_rows_from_url(url),
+            teletext_delta.edit_tf_rows_from_url(fragment),
+        )
+
+    def test_edit_tf_rejects_invalid_payloads(self):
+        with self.assertRaisesRegex(
+            teletext_delta.YleTtvError,
+            "24-row edit.tf URLs are not supported",
+        ):
+            teletext_delta.edit_tf_rows_from_url("0:" + "A" * 1120)
+        with self.assertRaisesRegex(
+            teletext_delta.YleTtvError,
+            "edit.tf payload must be 1167 characters",
+        ):
+            teletext_delta.edit_tf_rows_from_url("0:AAA")
+        with self.assertRaisesRegex(
+            teletext_delta.YleTtvError,
+            "invalid character at position 0",
+        ):
+            teletext_delta.edit_tf_rows_from_url("0:!" + "A" * 1166)
+
     def test_build_publish_request_contains_expected_fields(self):
         inner_request = teletext_delta.build_inner_publish_request(
             SAMPLE_CONFIG.service,
@@ -238,6 +281,130 @@ class YleTtvCliTest(unittest.TestCase):
         self.assertEqual("put", put_args.command)
         self.assertEqual(Path("config.ini"), get_args.config)
         self.assertEqual(Path("page.ep1"), put_args.file)
+
+    def test_cli_parser_supports_edit_tf_commands(self):
+        parser = teletext_delta.build_arg_parser()
+
+        get_args = parser.parse_args(
+            [
+                "--config",
+                "config.ini",
+                "get-etf",
+                "--page",
+                "590",
+                "--subpage",
+                "3",
+            ]
+        )
+        put_args = parser.parse_args(
+            [
+                "--config",
+                "config.ini",
+                "put-etf",
+                "--page",
+                "590",
+                "--subpage",
+                "3",
+                "--url",
+                "https://edit.tf/#0:" + "A" * 1167,
+            ]
+        )
+
+        self.assertEqual("get-etf", get_args.command)
+        self.assertEqual("put-etf", put_args.command)
+        self.assertEqual("https://edit.tf/#0:" + "A" * 1167, put_args.url)
+
+    def test_download_page_as_edit_tf_url_uses_configured_base_url(self):
+        with mock.patch.object(
+            teletext_delta, "download_page", return_value=SAMPLE_EP1.read_bytes()
+        ) as download_page:
+            url = teletext_delta.download_page_as_edit_tf_url(
+                SAMPLE_CONFIG,
+                teletext_delta.EditTfConfig(base_url="https://editor.example/edit"),
+                590,
+                3,
+                12.5,
+            )
+
+        download_page.assert_called_once_with(SAMPLE_CONFIG, 590, 3, 12.5)
+        self.assertTrue(url.startswith("https://editor.example/edit/#0:"))
+
+    def test_upload_page_from_edit_tf_url_decodes_and_uploads_ep1(self):
+        url = teletext_delta.edit_tf_url_from_ep1(SAMPLE_EP1.read_bytes(), "https://edit.tf/")
+        with mock.patch.object(
+            teletext_delta, "upload_page", return_value="reference-123"
+        ) as upload_page:
+            reference = teletext_delta.upload_page_from_edit_tf_url(
+                SAMPLE_CONFIG,
+                SAMPLE_PUBLISH,
+                590,
+                3,
+                url,
+                12.5,
+            )
+
+        self.assertEqual("reference-123", reference)
+        upload_page.assert_called_once_with(
+            SAMPLE_CONFIG,
+            SAMPLE_PUBLISH,
+            590,
+            3,
+            SAMPLE_EP1.read_bytes(),
+            12.5,
+        )
+
+    def test_get_etf_main_prints_url(self):
+        with mock.patch.object(
+            teletext_delta, "read_config", return_value=SAMPLE_CONFIG
+        ), mock.patch.object(
+            teletext_delta, "read_edit_tf_config", return_value=SAMPLE_EDIT_TF
+        ), mock.patch.object(
+            teletext_delta, "download_page", return_value=SAMPLE_EP1.read_bytes()
+        ):
+            output = StringIO()
+            with redirect_stdout(output):
+                result = teletext_delta.main(
+                    [
+                        "--config",
+                        "config.ini",
+                        "get-etf",
+                        "--page",
+                        "590",
+                        "--subpage",
+                        "3",
+                    ]
+                )
+
+        self.assertEqual(0, result)
+        self.assertTrue(output.getvalue().startswith("https://edit.tf/#0:"))
+
+    def test_put_etf_main_prints_reference(self):
+        url = teletext_delta.edit_tf_url_from_ep1(SAMPLE_EP1.read_bytes(), "https://edit.tf/")
+        with mock.patch.object(
+            teletext_delta, "read_config", return_value=SAMPLE_CONFIG
+        ), mock.patch.object(
+            teletext_delta, "read_publish_config", return_value=SAMPLE_PUBLISH
+        ), mock.patch.object(
+            teletext_delta, "upload_page", return_value="reference-123"
+        ):
+            output = StringIO()
+            with redirect_stdout(output):
+                result = teletext_delta.main(
+                    [
+                        "--config",
+                        "config.ini",
+                        "put-etf",
+                        "--page",
+                        "590",
+                        "--subpage",
+                        "3",
+                        "--url",
+                        url,
+                    ]
+                )
+
+        self.assertEqual(0, result)
+        self.assertEqual("reference-123\n", output.getvalue())
 
     def test_post_uses_app_user_agent(self):
         with mock.patch.object(urllib.request, "urlopen") as urlopen:
